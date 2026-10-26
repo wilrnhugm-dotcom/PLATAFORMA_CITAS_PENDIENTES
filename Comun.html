@@ -580,6 +580,29 @@ function detectarEncabezados(fila) {
  return campos;
 }
 
+// Excel suele "declarar" la hoja hasta la fila 1.048.576 cuando
+// se da formato a columnas completas. Leer ese rango congela el
+// navegador. Se recorta al área que realmente tiene datos.
+function recortarHoja(hoja) {
+ if(!hoja||!hoja['!ref'])return;
+ let r1=Infinity,c1=Infinity,r2=-1,c2=-1;
+ for(const k in hoja) {
+  if(k.charCodeAt(0)===33)continue; // claves '!ref', '!merges'...
+  const celda=hoja[k];
+  if(!celda||celda.v===undefined||celda.v===null||celda.v==='')continue;
+  const d=XLSX.utils.decode_cell(k);
+  if(d.r<r1)r1=d.r;
+  if(d.c<c1)c1=d.c;
+  if(d.r>r2)r2=d.r;
+  if(d.c>c2)c2=d.c;
+ }
+ if(r2<0) {
+  hoja['!ref']='A1:A1';
+  return;
+ }
+ hoja['!ref']=XLSX.utils.encode_range({s:{r:0,c:0},e:{r:r2,c:c2}});
+}
+
 async function leerLibro(origen) {
  if(!window.XLSX) {
   throw Error(
@@ -591,18 +614,22 @@ async function leerLibro(origen) {
  if(typeof origen.texto==='string') {
   // raw: conserva el texto tal cual (ceros
   // iniciales y fechas dd/mm/aaaa).
-  return XLSX.read(origen.texto,{
+  const libroTexto=XLSX.read(origen.texto,{
    type:'string',
    raw:true
   });
+  libroTexto.SheetNames.forEach(n=>recortarHoja(libroTexto.Sheets[n]));
+  return libroTexto;
  }
 
  const buffer=await origen.arrayBuffer();
 
- return XLSX.read(buffer,{
+ const libro=XLSX.read(buffer,{
   type:'array',
   cellDates:true
  });
+ libro.SheetNames.forEach(n=>recortarHoja(libro.Sheets[n]));
+ return libro;
 }
 
 async function procesarExcel(archivo) {
